@@ -23,8 +23,15 @@ export function createChat({ mainPort = Number(process.env.CATBOX_PORT || 4500),
   // 平台自己的对话档案：记在对话自己目录的 .catbox/history/<YYYY-MM>/；对话已经没了的放个人数据目录的 history/<编号>/（见 lib/agent/archive.mjs）
   // 一段对话因为额度用完停下：马上告诉主服务（core/limits.mjs），不用等它下一回来看
   const onLimit = (id, limit) => fetch(`${main}/api/limits/hit`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Catbox': '1' }, body: JSON.stringify({ id, ...limit }), signal: AbortSignal.timeout(10000) }).catch(() => {});
+  const quotaTurn = async (id, stage) => {
+    const r = await fetch(main + '/api/limits/turn', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Catbox': '1' },
+      body: JSON.stringify({ id, stage }), signal: AbortSignal.timeout(60000) });
+    if (r.status === 404) return {}; // 旧版主服务
+    if (r.ok || r.status === 409) return r.json();
+    throw new Error('用量检查失败');
+  };
   const stillWaiting = waitingProbe(main);
-  return createService({ idOk, resolve, onNative, onLimit, uploadDir, stillWaiting, archiveDir: path.join(personalDir(), HISTORY), ...opts });
+  return createService({ idOk, resolve, onNative, onLimit, quotaTurn, uploadDir, stillWaiting, archiveDir: path.join(personalDir(), HISTORY), ...opts });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

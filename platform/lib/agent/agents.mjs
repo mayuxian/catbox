@@ -139,8 +139,13 @@ export const WINDOWS = [0, 200000, 300000, 500000, 1000000];
 export const LIMIT_MODES = ['wait', 'stop', 'switch'];
 export const onLimitOf = cfg => {
   const o = cfg?.onLimit || {};
-  const fallbacks = Array.isArray(o.fallbacks) ? [...new Set(o.fallbacks.filter(x => typeof x === 'string' && /^[^:\s]{1,40}:[^\s]{1,120}$/.test(x)))].slice(0, 20) : [];
-  return { mode: LIMIT_MODES.includes(o.mode) ? o.mode : 'wait', fallbacks };
+  const fallbacks = Array.isArray(o.fallbacks) ? [...new Set(o.fallbacks.filter(x => typeof x === 'string' && /^[^:\s]{1,40}:[^|\s]{0,120}(?:\|[\w-]{1,24})?$/.test(x)))].slice(0, 20) : [];
+  const caps = {};
+  for (const raw of fallbacks) {
+    const key = raw.split('|')[0], cap = o.caps?.[key];
+    if (Number.isInteger(cap) && cap > 0 && cap < 100) caps[key] = cap;
+  }
+  return { mode: LIMIT_MODES.includes(o.mode) ? o.mode : 'wait', fallbacks, ...(Object.keys(caps).length ? { caps } : {}) };
 };
 export const okWindow = v => { const w = Math.round(Number(v) || 0); return w >= 100000 && w <= 2000000 ? w : 0; };
 function codexMax(model, file = path.join(homedir(), '.codex', 'models_cache.json')) {
@@ -175,6 +180,7 @@ export function tuneFlags(id, tune = {}, base = id === 'claude' ? claudeDefaultM
   }
   // 以前存的带档位的名字拆开：没另选强度就用名字里那一档，另选了就用选的（只给一次，免得对不上报错）
   // ACP 那几家：命令行有选模型参数的带上模型（强度只在对话里用 ACP 配置项设）
+  if (['muse', 'grok'].includes(id)) return [model && `--model ${model}`, effort && `--reasoning-effort ${effort}`].filter(Boolean).join(' ');
   if (acpAgent(id)) return acpAgent(id).modelFlag && model ? `${acpAgent(id).modelFlag} ${model}` : '';
   if (id === 'antigravity') { const lvl = LEVEL.exec(model), m = lvl ? lvl[1] : model, e = effort || (lvl ? lvl[2] : ''); return [m && `--model ${m}`, e && `--effort ${e}`].filter(Boolean).join(' '); }
   return '';
@@ -183,7 +189,7 @@ export function tuneFlags(id, tune = {}, base = id === 'claude' ? claudeDefaultM
 // 选了的就把命令里原来的模型、强度参数换掉；选“默认”的那一项不动命令（Claude 默认命令里写的是 sonnet）。
 const FLAG_RE = {
   model: { codex: /\s(?:-m|--model)(?:=|\s+)\S+/g, other: /\s--model(?:=|\s+)\S+/g },
-  effort: { codex: /\s-c\s+model_reasoning_effort=\S+/g, other: /\s--effort(?:=|\s+)\S+/g },
+  effort: { codex: /\s-c\s+model_reasoning_effort=\S+/g, other: /\s--(?:reasoning-)?effort(?:=|\s+)\S+/g },
 };
 export function withTune(command, id, tune = {}, base) {
   if (!TUNES[id]) return command;
@@ -293,13 +299,13 @@ function makeAgents({ store, has = installed, workDir = tmpdir(), runner = (comm
     return Object.fromEntries(Object.entries(TUNES).map(([id, t]) => { const models = t.models || found[id]; return [id, models ? { ...t, models: byPrice(models) } : t]; }));
   };
   const read = async () => (await store.read(null)) || { current: 'claude', overrides: {}, custom: [] };
-  const listOf = cfg => [...BUILTIN_AGENTS.filter(a => has(a)).map(a => ({ ...a, builtin: true, defaultCommand: withTune(a.command, a.id, cfg.tune?.[a.id]), command: withTune(cfg.overrides?.[a.id] || a.command, a.id, cfg.tune?.[a.id]) })), ...(cfg.custom || []).map(a => ({ ...a, builtin: false }))];
+  const listOf = cfg => [...BUILTIN_AGENTS.filter(a => has(a)).map(a => ({ ...a, builtin: true, defaultCommand: withTune(a.command, a.id, cfg.tune?.[a.id]), command: withTune(cfg.overrides?.[a.id] || a.command, a.id, cfg.tune?.[a.id]) })), ...(cfg.custom || []).filter(a => !acpAgent(a.id) || !has(acpAgent(a.id))).map(a => ({ ...a, builtin: false }))];
   const current = async () => { const cfg = await read(), list = listOf(cfg); return list.find(a => a.id === cfg.current) || list[0]; };
   const ask = async (prompt, opts) => { const cur = await current(); if (!cur) throw new Error('没有可用的 Agent'); return runner(cur.command, prompt, opts); };
   const builtinIds = new Set(BUILTIN_AGENTS.map(a => a.id));
   const imageIds = cfg => {
     const installed = new Set(listOf(cfg).map(a => a.id));
-    return [...IMAGE_AGENTS.filter(id => !builtinIds.has(id) || installed.has(id)), ...(cfg.custom || []).map(a => a.id)];
+    return [...IMAGE_AGENTS.filter(id => !builtinIds.has(id) || installed.has(id)), ...(cfg.custom || []).filter(a => !IMAGE_AGENTS.includes(a.id)).map(a => a.id)];
   };
   const ownImage = cfg => (imageIds(cfg).includes(cfg.image) ? cfg.image : '');
   const imageOf = (cfg, chat = cfg.current) => ownImage(cfg) || (imageIds(cfg).includes(chat) ? chat : (imageIds(cfg)[0] || ''));

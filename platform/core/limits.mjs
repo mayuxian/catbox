@@ -6,6 +6,7 @@
 // 对话服务在一段对话因为额度用完停下时记下 limit（/sessions 里带 { at, resetAt }，落盘在它的 runtime/limits.json），并马上 POST /api/limits/hit 告诉这里；
 // 这里每次停下只处理一回，处理过哪次、几点接着做落盘在数据目录 limit-waits.json：主服务或对话服务重启了，到点照样接着做。
 // 万一通知丢了，每 10 分钟再对一遍。
+import { createQuota, laterModels } from './quota.mjs';
 import { readFile } from 'node:fs/promises';
 import { writeText } from '../lib/agent/jsonfile.mjs';
 const MISS_MS = 60e3, MISS_MAX = 30 * 60e3;
@@ -20,6 +21,7 @@ const KEEP_MS = 7 * 86400e3;  // 处理过的记号留一周，免得重启后�
 
 export function createLimits({ chat, agents, switcher, store, file = '', every = 10 * 60e3, after = AFTER_MS, now = Date.now, log = line => console.error(line), alerts = null, gap = 3000 }) {
   // id → { at: 处理过的那次 limit.at, due: 几点接着做（0 = 不用等）, resetAt: 已知的恢复时间, tries: 不知道几点恢复时连着试了几回, poked: 上回去试的时间 }
+  const quota = createQuota({ chat, agents, switcher, store });
   const handled = new Map();
   const timers = new Map();    // id → 等恢复的定时器
   let loop = null, loaded = null, saving = Promise.resolve();
@@ -96,15 +98,15 @@ export function createLimits({ chat, agents, switcher, store, file = '', every =
     await mark(id, at, due, { resetAt, tries, poked: 0 });
     arm(id, at, due);
   }
-  async function handOff(id, at, resetAt, fallbacks, prev = null) {
+  async function handOff(id, at, resetAt, fallbacks, prev = null, caps = null) {
     const cur = await switcher.current(id).catch(() => null);
     const list = await switcher.catalog({ includeHidden: true }).catch(() => []);
     const curKey = cur ? `${cur.agent}:${cur.model}` : '';
-    for (const raw of fallbacks) {
+    for (const raw of caps ? laterModels(fallbacks, curKey) : fallbacks) {
       const [key, want] = split(raw);
       if (key === curKey) continue;
       const entry = list.find(m => `${m.agent}:${m.model}` === key);
-      if (!entry || !(await hasQuota(entry.agent, entry.model))) continue;
+      if (!entry || !(caps ? await quota.available(entry, caps) : await hasQuota(entry.agent, entry.model))) continue;
       const from = list.find(m => `${m.agent}:${m.model}` === curKey);
       const label = `${entry.group} ${entry.name}`;
       const text = `${from ? `${from.group} ${from.name}` : '刚才的模型'}额度用完了，换成 ${label} 接着做刚才没做完的事。`;
@@ -131,13 +133,13 @@ export function createLimits({ chat, agents, switcher, store, file = '', every =
   async function check() {
     await load();
     const list = await sessions();
-    const { mode, fallbacks } = await agents.onLimit();
+    const { mode, fallbacks, caps } = await agents.onLimit();
     for (const s of list) {
       if (!s.limit || handled.get(s.id)?.at === s.limit.at || s.phase === 'run') continue;
       const prev = handled.get(s.id) || null;
       await mark(s.id, s.limit.at, 0);
       if (mode === 'stop') continue;
-      if (mode === 'switch' && fallbacks.length) await handOff(s.id, s.limit.at, s.limit.resetAt || 0, fallbacks, prev);
+      if (mode === 'switch' && fallbacks.length) await handOff(s.id, s.limit.at, s.limit.resetAt || 0, fallbacks, prev, caps);
       else await waitFor(s.id, s.limit.at, s.limit.resetAt || 0, prev);
     }
   }
@@ -150,7 +152,15 @@ export function createLimits({ chat, agents, switcher, store, file = '', every =
     await run();
   }
   // POST /api/limits/hit（对话服务在一段对话因为额度用完停下时发）：马上处理
-  async function handle({ req, url, send }) {
+  async function handle({ req, url, send, body, remote }) {
+    if (url.pathname === '/api/limits/turn' && req.method === 'POST') {
+      if (remote) { send(403, {}); return true; }
+      const { id, stage } = await body();
+      if (typeof id !== 'string' || !id || !['before', 'done'].includes(stage)) { send(400, {}); return true; }
+      const result = await quota.turn(id, stage);
+      send(result.error ? 409 : 200, result);
+      return true;
+    }
     if (url.pathname !== '/api/limits/hit' || req.method !== 'POST') return false;
     // 对话服务先回了这里，sessions 里也要能看到这次停下，稍等一下再对
     setTimeout(() => void run(), 500).unref?.();

@@ -46,7 +46,7 @@ export const DRIVERS = {
 // onFarewell：自己收掉时留的话（为什么收、没送出去的），宿主下次开这一条时放在最后
 // 没给 bgBusy（单测、不在对话服务里）：不问后台，照原来当场收
 const NO_BG = async () => false;
-export function createSession({ id, agent, options = {}, drivers = DRIVERS, cachedItems = [], limit = null, onLimit = () => {}, onNative = () => {}, onChange = () => {}, onFarewell = () => {}, onItems = null, bgBusy = NO_BG, holdMs = 30000, bgSettleMs = Math.min(holdMs, 15000), log = line => console.error(line), stillMs = STILL_MS, stopMs = STOP_MS }) {
+export function createSession({ id, agent, options = {}, drivers = DRIVERS, cachedItems = [], limit = null, onLimit = () => {}, onDone = () => {}, onNative = () => {}, onChange = () => {}, onFarewell = () => {}, onItems = null, bgBusy = NO_BG, holdMs = 30000, bgSettleMs = Math.min(holdMs, 15000), log = line => console.error(line), stillMs = STILL_MS, stopMs = STOP_MS }) {
   const make = drivers[agent];
   if (!make) throw Object.assign(new Error(`${agent} 还不能用对话方式`), { code: 'NO_DRIVER' });
   const seed = Array.isArray(cachedItems) && cachedItems.length ? cachedItems : (Array.isArray(options.earlier) ? options.earlier : []);
@@ -203,6 +203,7 @@ export function createSession({ id, agent, options = {}, drivers = DRIVERS, cach
         void swap('会话已失效', '', { fresh: true });
         return;
       }
+      const finished = p === 'done' && !stopping && (phase === 'run' || phase === 'ask');
       if (p !== 'run') {
         if (p === 'done') { inFlight = ''; recoverTried = 0; }
         else inFlight = '';
@@ -221,6 +222,7 @@ export function createSession({ id, agent, options = {}, drivers = DRIVERS, cach
       else if (p !== 'run') {
         if (switching && !switching.external && switching.state === 'wait' && switching.reason === 'run') { tuneLabel = ''; setSwitching(null); }
         if (queue.length) flush();
+        else if (finished) onDone();
       }
       return;
     }

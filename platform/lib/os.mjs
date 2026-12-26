@@ -429,3 +429,24 @@ export const isClaudeTaskOutput = real => {
     return /^claude[^\\/]*[\\/][^\\/]+[\\/][^\\/]+[\\/]tasks[\\/][\w-]+\.output$/.test(real.slice(d.length + 1));
   });
 };
+
+// 设备码只在用户的终端里展示，网页不能传入任意命令。
+export function openAgentLogin(agent, env) {
+  const args = agent === 'muse' ? ['login'] : agent === 'grok' ? ['login', '--oauth'] : null;
+  if (!args) throw new Error('未知登录方式');
+  const bin = which(agent, env);
+  if (!bin) throw new Error('找不到命令 ' + agent);
+  let command = 'x-terminal-emulator', argv = ['-e', bin, ...args];
+  if (IS_MAC) {
+    command = '/usr/bin/osascript';
+    argv = ['-e', 'on run argv', '-e', 'tell application "Terminal"', '-e', 'activate',
+      '-e', 'do script (quoted form of (item 1 of argv) & " ' + args.join(' ') + '")',
+      '-e', 'end tell', '-e', 'end run', bin];
+  } else if (IS_WIN) {
+    command = 'powershell.exe';
+    argv = psArgs("Start-Process -FilePath $env:CATBOX_LOGIN_BIN -ArgumentList '" + args.join(' ') + "'");
+    env = { ...env, CATBOX_LOGIN_BIN: bin };
+  }
+  return new Promise((resolve, reject) => execFile(command, argv, { env, cwd: homedir(), windowsHide: true, timeout: 15000 },
+    err => err ? reject(new Error('请在终端运行 ' + agent + ' ' + args.join(' '))) : resolve({ ok: true, agent, started: true })));
+}

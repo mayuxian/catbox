@@ -68,7 +68,7 @@
   <div id="pane-agent" class="pane" hidden>
     <section><h2>上下文窗口</h2><div class="winrow"><label class="winauto"><input id="winauto" type="checkbox"><span>默认</span></label><input id="windows" type="range" min="1" max="19" step="1" aria-label="上下文窗口"><output id="winval" translate="no"></output></div></section>
     <section><h2>执行权限</h2><div class="winrow"><label class="winauto"><input id="askact" type="checkbox"><span>每步先问</span></label></div></section>
-    <section><h2>额度用完时</h2><div id="limit-modes" class="pills" role="radiogroup" aria-label="额度用完时"></div><div id="limit-backups" class="backups" hidden><ol id="limit-list" class="backlist" translate="no"></ol><button id="limit-pick" type="button" class="pickbtn">选备用模型</button></div></section>
+    <section><h2>额度用完时</h2><div id="limit-modes" class="pills" role="radiogroup" aria-label="额度用完时"></div><div id="limit-backups" class="backups" hidden><div class="quota-help">把当前模型也加入顺序。上限按已用百分比设置，100% 沿用耗尽时的处理。按最近用量估算，可能超出。读不到用量时当前模型继续使用，跳过设了上限但用量未知的备用模型。</div><ol id="limit-list" class="backlist" translate="no"></ol><button id="limit-pick" type="button" class="pickbtn">选备用模型</button></div></section>
     <section><h2>对话模型</h2><div id="chat-models" class="agents"></div></section>
     <section><h2>生图模型</h2><div id="image-models" class="agents"></div></section>
   </div>
@@ -87,6 +87,7 @@
     <section id="sec-web"><div class="sec-head"><h2>网页版</h2><span id="web-acts" class="sec-acts"></span></div><div id="web-access" class="int-list"><div class="cb-loading"></div></div></section>
     <section id="sec-devices"><div class="sec-head"><h2>设备</h2><span id="device-acts" class="sec-acts"></span></div><div id="devices" class="int-list"><div class="cb-loading"></div></div></section>
     <section><h2>备份与仓库</h2><div id="integrations" class="int-list"></div></section>
+    <section id="cli-section" hidden><h2>Agent 登录</h2><div id="cli-accounts"></div></section>
     <section><h2>账号</h2><div id="connections" class="int-list"></div></section>
   </div>
 </main>

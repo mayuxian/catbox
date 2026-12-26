@@ -287,7 +287,7 @@ function view(it) {
     row.textContent = it.text;
     if (/登录过期|重新登录/.test(String(it.text || ''))) {
       const ag = /claude/i.test(it.text) ? 'claude' : /codex/i.test(it.text) ? 'codex' : (tune?.agent || '');
-      if ((ag === 'claude' || ag === 'codex') && authNeededBy[ag] !== false) row.append(loginBtn(ag, '重新登录'));
+      if (['claude', 'codex', 'muse', 'grok'].includes(ag) && authNeededBy[ag] !== false) row.append(loginBtn(ag, '重新登录'));
     }
   }
   else if (it.k === 'tools') {
@@ -1805,7 +1805,7 @@ function loginBtn(agent, label = '去登录') {
     e.stopPropagation();
     if (b.disabled) return;
     b.disabled = true;
-    b.textContent = '请在浏览器完成登录…';
+    b.textContent = ['muse', 'grok'].includes(agent) ? '请在电脑终端完成登录' : '请在浏览器完成登录…';
     window.parent?.postMessage({ catbox: 'login', agent }, '*');
     setTimeout(() => { if (b.isConnected && b.disabled) { b.disabled = false; b.textContent = label; } }, 15000);
   };
@@ -1858,7 +1858,7 @@ function drawUsage(windows, authNeeded = false, agent = tune?.agent) {
     const mb = $('model-btn');
     if (mb) { loginSlot = el('span', 'loginslot'); loginSlot.id = 'login-slot'; mb.after(loginSlot); }
   }
-  if (authNeeded && (agent === 'claude' || agent === 'codex')) {
+  if (authNeeded && ['claude', 'codex', 'muse', 'grok'].includes(agent)) {
     useBox.replaceChildren(el('span', 'logintag', '未登录'));
     if (loginSlot) { loginSlot.hidden = false; loginSlot.replaceChildren(loginBtn(agent, '未登录 · 去登录')); }
   } else {
@@ -1869,7 +1869,7 @@ function drawUsage(windows, authNeeded = false, agent = tune?.agent) {
   syncModelBtnTip();
   const mu = $('musage');
   if (mu) {
-    if (authNeeded && (agent === 'claude' || agent === 'codex')) mu.replaceChildren(el('span', 'logintag', '未登录'));
+    if (authNeeded && ['claude', 'codex', 'muse', 'grok'].includes(agent)) mu.replaceChildren(el('span', 'logintag', '未登录'));
     else mu.replaceChildren(...ringsOf(windows));
   }
   tip.hidden = true;

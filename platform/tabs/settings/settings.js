@@ -149,7 +149,25 @@ function drawLimit() {
     const m = chatModels.find(x => `${x.agent}:${x.model}` === k);
     const efLabel = ef ? (window.catboxT ? window.catboxT(window.catboxPicker?.EFFORT?.[ef] || ef) : (window.catboxPicker?.EFFORT?.[ef] || ef)) : '';
     const T = s => (window.catboxT ? window.catboxT(s) : s);
-    return el('li', '', `${m ? `${T(m.group)} · ${T(m.name)}` : k}${efLabel ? ` · ${efLabel}` : ''}`);
+    const li = el('li', '', `${m ? `${T(m.group)} · ${T(m.name)}` : k}${efLabel ? ` · ${efLabel}` : ''}`);
+    const input = el('input', 'quota-input'), label = el('label', 'quota-label', T('用量上限'));
+    Object.assign(input, { type: 'number', min: '1', max: '100', step: '1', required: true, value: String(limitOf().caps?.[k] ?? 100) });
+    input.setAttribute('aria-label', k + ' ' + T('用量上限'));
+    input.onchange = () => {
+      if (!input.checkValidity()) { input.reportValidity(); input.value = String(limitOf().caps?.[k] ?? 100); return; }
+      void saveLimit({ caps: { ...limitOf().caps, [k]: input.valueAsNumber } });
+    };
+    label.append(input, '%');
+    li.append(label);
+    if (mode === 'switch' && m && limitOf().caps?.[k]) {
+      const usage = el('span', 'quota-used', T('正在检查'));
+      li.append(usage);
+      void read('/api/chat/usage?' + new URLSearchParams({ agent: m.agent, model: m.model })).then(data => {
+        const left = (data?.windows || []).map(w => w.left).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
+        usage.textContent = left.length ? T('已用') + ' ' + Number((100 - Math.min(...left)).toFixed(2)) + '%' : T('用量未知');
+      });
+    }
+    return li;
   }));
   $('limit-pick').onclick = () => window.parent.postMessage({ catbox: 'popup', title: window.catboxT ? window.catboxT('选备用模型') : '选备用模型', url: new URL('fallback.html', location.href).pathname }, '*');
 }
@@ -521,7 +539,37 @@ function connState(c) {
   if (c.idle) return ['', '闲置'];
   return ['on', '已连接'];
 }
+function drawCliAccounts() {
+  const box = $('cli-accounts');
+  const agents = (agentInfo?.agents || []).filter(a => a.builtin && ['muse', 'grok'].includes(a.id));
+  $('cli-section').hidden = !agents.length;
+  box.replaceChildren();
+  for (const a of agents) {
+    const row = el('div', 'cli-account'), title = el('b', '', a.name);
+    title.translate = false;
+    const state = el('span', '', '正在检查'), sign = el('button', 'pickbtn', '登录'), check = el('button', 'pickbtn', '刷新状态');
+    row.append(title, state, sign, check); box.append(row);
+    const show = data => {
+      state.textContent = T(data?.authNeeded ? '未登录' : data?.connected || data?.windows?.length ? '已连接' : '状态未知');
+    };
+    sign.onclick = async () => {
+      sign.disabled = true;
+      const j = await post('/api/agent/login', { agent: a.id });
+      state.textContent = T(j?.ok ? '请在电脑终端完成登录' : j?.error || '登录失败');
+      sign.disabled = false;
+    };
+    check.onclick = async () => {
+      check.disabled = true;
+      show(await post('/api/agent/check-login', { agent: a.id }));
+      check.disabled = false;
+      const list = await read('/api/agents/models');
+      if (list?.models) { chatModels = list.models; drawAgentPane(); }
+    };
+    void read('/api/chat/usage?agent=' + a.id).then(show);
+  }
+}
 function drawConnections() {
+  drawCliAccounts();
   const box = $('connections');
   if (connsFailed && !conns.length) { box.replaceChildren(failBox()); return; }
   if (!box) return;

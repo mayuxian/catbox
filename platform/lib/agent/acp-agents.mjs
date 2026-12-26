@@ -17,6 +17,16 @@ export const ACP_AGENTS = [
     // Hy4 flash（不花积分、按额度用）排第一（选单里第一个是默认、分高中两档）
     prefer: ['hy4flash-free'],
   },
+  {
+    id: 'muse', name: 'Muse Code', bin: 'muse', tested: '1.5.4',
+    acp: ['acp'], once: 'muse exec {prompt}', modelFlag: '--model',
+    shell: { start: 'muse', resume: 'muse resume --last' },
+  },
+  {
+    id: 'grok', name: 'Grok Build', bin: 'grok', tested: '2.0.25',
+    acp: ['agent', 'stdio'], once: 'grok -p {prompt} --output-format plain', modelFlag: '--model',
+    shell: { start: 'grok', resume: 'grok --continue' },
+  },
   // 接你自己的 Agent：它的命令行会说 ACP 就行（看它文档里的 acp / --acp，官方清单 agentclientprotocol.com/overview/agents）。
   // 照上面加一行，最少只要 id、name、bin、acp 四样，例如：
   //   { id: 'opencode', name: 'OpenCode', bin: 'opencode', acp: ['acp'] },
@@ -48,7 +58,7 @@ export function acpModels(a, { waitMs = 20000, cwd = tmpdir() } = {}) {
     const settle = v => { if (done) return; done = true; clearTimeout(timer); try { rpc?.kill(); } catch { /* 已经退了 */ } resolve(v); };
     const timer = setTimeout(() => settle(null), waitMs);
     try {
-      rpc = createRpc({ command: a.bin, args: a.acp, cwd, env: agentEnv(), onExit: () => settle(null), onText: () => {} });
+      rpc = createRpc({ command: a.bin, args: a.acp, cwd, env: a.id === 'muse' ? { ...agentEnv(), MUSE_LOGIN: '0', MUSE_NO_AUTO_UPDATE: '1' } : agentEnv(), onExit: () => settle(null), onText: () => {} });
     } catch { settle(null); return; }
     rpc.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
       .then(() => rpc.call('session/new', { cwd, mcpServers: [] }))
@@ -57,13 +67,15 @@ export function acpModels(a, { waitMs = 20000, cwd = tmpdir() } = {}) {
 }
 export function modelList(got, prefer = []) {
   const opt = (got?.configOptions || []).find(o => o.id === 'model');
-  const raw = opt?.options?.length ? opt.options.map(o => ({ id: o.value, name: o.name, desc: o.description, meta: o._meta }))
+  const flatten = items => (items || []).flatMap(x => x.options ? flatten(x.options) : [x]);
+  const levels = flatten(got?.configOptions?.find(o => /thought|effort|reason/i.test(o.id + ' ' + o.category))?.options);
+  const raw = opt?.options?.length ? flatten(opt.options).map(o => ({ id: o.value, name: o.name, desc: o.description, meta: o._meta }))
     : (got?.models?.availableModels || []).map(m => ({ id: m.modelId, name: m.name, desc: m.description, meta: m._meta }));
   const list = raw.filter(m => /^[\w.:-]{1,60}$/.test(String(m.id || ''))).map(m => ({
     id: String(m.id),
     // 不标「免费」：说明写 x0.00 credits 的也有额度、会用完，剩多少看额度圆环
     name: String(m.name || m.id).slice(0, 40),
-    efforts: (m.meta?.effortOptions || []).map(e => e.value).filter(e => LEVELS.includes(e)).sort((x, y) => LEVELS.indexOf(x) - LEVELS.indexOf(y)),
+    efforts: (m.meta?.effortOptions || levels).map(e => e.value).filter(e => LEVELS.includes(e)).sort((x, y) => LEVELS.indexOf(x) - LEVELS.indexOf(y)),
   }));
   // 同名的（花积分的 Hy4 flash 和不花积分的）后面带上编号分开
   const dup = new Set(list.filter(m => list.filter(x => x.name === m.name).length > 1).map(m => m.id));

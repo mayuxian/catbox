@@ -7,6 +7,16 @@
   const lang = (qp === 'en' || qp === 'zh') ? qp : (window.CATBOX_LANG === 'en' ? 'en' : 'zh');
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   const WORDS = {
+    '已用': 'Used', '登录失败': 'Sign-in failed', '用量上限': 'Usage cap', '用量未知': 'Usage unknown', '正在检查': 'Checking',
+    '把当前模型也加入顺序。上限按已用百分比设置，100% 沿用耗尽时的处理。按最近用量估算，可能超出。读不到用量时当前模型继续使用，跳过设了上限但用量未知的备用模型。': 'Include your current model in the order. Caps refer to the percentage used. 100% keeps the existing exhaustion rule. Estimates can be exceeded. When usage is unknown, keep the current model and skip capped backups with unknown usage.',
+    '预计会超过用量上限，顺序中没有可用的后续模型。请手动选择模型或调整上限。': 'This turn may exceed the cap. No later model is available. Select a model or adjust the cap.',
+    '未读到当前模型用量，本轮沿用当前模型，无法预估是否超限。': 'Usage unavailable. Continuing with this model without an estimate.',
+    '接近用量上限，顺序中没有可用的后续模型。下次发送前将重新检查。': 'Near the cap. No later model is available. Checking again before the next turn.',
+    '对话状态已变或仍有任务在跑，请稍后再发。': 'The chat changed or is still busy. Try again later.',
+    '用量检查或切换失败，请检查模型设置后重试。': 'Usage check or switch failed. Check model settings and try again.',
+    '用量检查失败，请稍后再发。': 'Usage check failed. Try again later.',
+    'Agent 登录': 'Agent sign-in', '请在电脑终端完成登录': 'Finish signing in on your computer, then refresh', '刷新状态': 'Refresh status',
+    '状态未知': 'Unknown status', '试用版不启动真实登录': 'Sign-in is disabled in staging', '未知登录方式': 'Unknown sign-in method',
     // 设置 › 备份、归档取回
     '备份': 'Backup', '重算': 'Recount', '正在重算…': 'Recounting…', '上次快照': 'Last snapshot', '上次清理': 'Last cleanup', '上次恢复演练': 'Last restore drill',
     '还没选备份存到哪': 'No backup location chosen yet', '去「连接 › 备份与仓库」选一个': 'Pick one under Connections › Backup & repository',
@@ -204,6 +214,8 @@
   // 今天 05:30、12月13日 05:30 这种时刻
   const when = t => t.replace(/^今天/, 'today').replace(/^明天/, 'tomorrow').replace(/^昨天/, 'yesterday').replace(/^(\d+)月(\d+)日/, (_, m, d) => `${m}/${d}`);
   const SHAPES = [
+    [/^本轮完成，接近用量上限（(.+)），已切换至 (.+)$/, (_, usage, model) => 'Turn finished near the cap (' + usage + '). Switched to ' + model],
+    [/^预计本轮会超过用量上限（(.+)），已切换至 (.+)$/, (_, usage, model) => 'Estimated to exceed the cap (' + usage + '). Switched to ' + model],
     [/^上次 (\d+\/\d+ \d+:\d+)$/, (_, t) => `Last: ${t}`],
     [/^压缩前 (.+)$/, (_, z) => `Before compression ${z}`], [/^其中个人数据 (.+)$/, (_, z) => `Personal data ${z}`], [/^最早 (.+)$/, (_, d) => `Since ${d}`],
     [/^云端近 (\d+) 天$/, (_, n) => `Cloud, last ${n} days`], [/^本地近 (\d+) 天$/, (_, n) => `Local, last ${n} days`], [/^约 (.+) \/ 天$/, (_, z) => `About ${z} / day`],

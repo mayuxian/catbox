@@ -107,10 +107,39 @@ export function parseCodex(limits) {
   return out;
 }
 
+// 不从价格或剩余 token 猜百分比。未公布额度的计划保留未知状态。
+export function parsePlan(agent, raw) {
+  const plan = raw?.allowance ?? raw;
+  const used = w => w?.usedPercent ?? w?.used_percent;
+  const windowOf = w => {
+    const n = used(w);
+    if (!Number.isFinite(n) || n < 0) return null;
+    const resetAt = Number(w.resets_at_ms ?? w.resetsAtMs) || Date.parse(w.resetsAt ?? w.resets_at) || 0;
+    return { left: Math.max(0, 100 - n), resetAt };
+  };
+  if (agent === 'grok') {
+    if (plan?.partialFailure || (plan?.status && plan.status !== 'ok')) return {};
+    return plan?.period === 'weekly' ? { week: windowOf(plan) } : { plan: windowOf(plan) };
+  }
+  return { five: windowOf(plan?.window ?? plan?.session), week: windowOf(plan?.weekly ?? plan?.week) };
+}
+async function cliUsage(agent, run) {
+  try {
+    const got = JSON.parse(await run(agent, ['usage', '--json']));
+    if (/unauth|not.logged|not.signed/i.test(got.status || '')) return { authNeeded: true };
+    const plan = parsePlan(agent, got);
+    return { plan, authNeeded: false, connected: Object.values(plan).some(Boolean) };
+  } catch (e) {
+    if (/not (logged|signed) in|unauth|login|sign in|401/i.test(e.message)) return { authNeeded: true };
+    return {};
+  }
+}
+
 // 跑一个命令拿输出（超时就收掉）
 function runCmd(bin, args) {
   return new Promise((resolve, reject) => {
-    const child = spawnCommand(bin, args, { cwd: tmpdir(), env: agentEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const env = bin === 'muse' ? { ...agentEnv(), MUSE_NO_AUTO_UPDATE: '1', MUSE_LOGIN: '0' } : agentEnv();
+    const child = spawnCommand(bin, args, { cwd: tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`${bin} 没有回`)); }, RUN_MS);
     child.stdout.on('data', d => { out += d; });
@@ -227,6 +256,8 @@ export function createUsage({ run = runCmd, codex = codexLimits, ttl = TTL, now 
       catch (e) { if (/没有回/.test(String(e?.message || e))) return { agy: {}, authNeeded: true, holdUntil: now() + AGY_HOLD }; throw e; }
     },
     // 不起命令：从它自己的记录里读，没用过的模型没有记录就不显示
+    grok: () => cliUsage('grok', run),
+    muse: () => cliUsage('muse', run),
     codebuddy: async () => ({ cb: await cbQuota(), authNeeded: false }),
   };
   function refresh(agent, had) {
@@ -265,15 +296,17 @@ export function createUsage({ run = runCmd, codex = codexLimits, ttl = TTL, now 
     else cache.clear();
   }
   // 这个 Agent 下这个模型还剩多少：[{ key: 'five' | 'week' | 'model' | 'image', label, left, resetAt }]（model：这个模型自己的周额度；image：生图模型额度用完了、几点恢复）；拿不到的 Agent 回空
-  async function forModel(agent, model = '') {
+  async function forModel(agent, model = '', { fresh: live = false } = {}) {
     if (!fetchers[agent]) return [];
-    const data = await raw(agent);
+    const had = cache.get(agent);
+    const data = live && had?.job ? await had.job : live && had?.data ? await refresh(agent, had) : await raw(agent);
     let five, week, own, image;
     if (data.claude) {
       ({ five, week } = data.claude);
       // 这个模型单独还有一份周额度（如 Fable）：和「全部模型」的每周分开给，两份口径各显示各的
       own = data.claude.scoped.find(s => model && String(model).toLowerCase().includes(s.name.toLowerCase()));
     } else if (data.codex) ({ five, week } = data.codex);
+    else if (data.plan) ({ five, week, plan: own } = data.plan);
     else if (data.cb) own = codebuddyFor(data.cb, model);
     else if (data.agy) {
       const groups = Object.keys(data.agy);
@@ -290,7 +323,7 @@ export function createUsage({ run = runCmd, codex = codexLimits, ttl = TTL, now 
     }
     // 到了重置时间还没拉到新数据的窗口：按已重置算（满额、重置时间未知）
     const fresh = w => (w.resetAt && w.resetAt <= now() ? { left: 100, resetAt: 0 } : w);
-    return [['five', '5 小时', five], ['week', '每周', week], ['model', own ? (data.cb ? '额度' : `${own.name} 每周`) : '', own], ['image', '生图', image]].filter(([, , w]) => w).map(([key, label, w]) => ({ key, label, left: fresh(w).left, resetAt: fresh(w).resetAt || 0 }));
+    return [['five', '5 小时', five], ['week', '每周', week], ['model', own ? (data.cb || data.plan ? '额度' : `${own.name} 每周`) : '', own], ['image', '生图', image]].filter(([, , w]) => w).map(([key, label, w]) => ({ key, label, left: fresh(w).left, resetAt: fresh(w).resetAt || 0 }));
   }
-  return { forModel, authNeeded, invalidate, has: agent => !!fetchers[agent] };
+  return { forModel, authNeeded, invalidate, connected: async agent => !!(await raw(agent))?.connected, has: agent => !!fetchers[agent] };
 }

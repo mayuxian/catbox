@@ -2,6 +2,7 @@
   "source": "platform/lib/portable.mjs",
   "copies": [
     "skills/catbox-export/scripts/portable.mjs",
+    "skills/video-generation/scripts/portable.mjs",
     "templates/kidstudy/portable.mjs",
     "templates/media/oss/root/scripts/portable.mjs",
     "templates/trip-planner/scripts/portable.mjs",

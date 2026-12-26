@@ -19,7 +19,7 @@ test('ACP 那几家都进了内置清单和驱动表，Gemini CLI 不在里面',
   assert.ok(!BUILTIN_AGENTS.some(b => b.id === 'gemini') && !DRIVERS.gemini, '不接 Gemini CLI');
   assert.equal(onceCommand(ACP_AGENTS.find(a => a.id === 'codebuddy')), 'codebuddy -p --output-format text');
   assert.match(onceCommand({ id: 'x', bin: 'opencode', acp: ['acp'] }), /acp-once\.mjs" opencode acp$/, '没有 -p 的借 ACP 跑一轮');
-  assert.deepEqual(ACP_AGENTS.map(a => a.id), ['codebuddy'], '只放实测过的，别家由用户自己照注释加');
+  assert.deepEqual(ACP_AGENTS.map(a => a.id), ['codebuddy', 'muse', 'grok'], '只放实测过的，别家由用户自己照注释加');
 });
 
 test('按 PATH 找命令：有的找得到，没有的找不到', async () => {

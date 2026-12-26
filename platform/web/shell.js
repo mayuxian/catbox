@@ -1238,6 +1238,7 @@ window.addEventListener('message', async e => {
   if (d?.catbox === 'login') {
     const agent = String(d.agent || j?.agent || '');
     const r = await api('/api/agent/login', { agent }).catch(err => ({ error: err.message }));
+    if (r?.error) sayAlert(r.error);
     talks.get(id)?.contentWindow?.postMessage({ catbox: 'login-res', agent, ok: !!r?.ok, error: r?.error || '' }, '*');
     return;
   }

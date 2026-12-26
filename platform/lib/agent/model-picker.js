@@ -174,7 +174,7 @@
       const nm = el('span', 'mp-name', window.catboxT ? window.catboxT(grp) : grp); nm.translate = false;   // Agent 名字不翻，带的「(本地)」这种按对照表换
       b.append(nm);
       const info = usage(ag);
-      if (info?.authNeeded && (ag === 'claude' || ag === 'codex')) b.append(el('span', 'logintag', '未登录'));
+      if (info?.authNeeded && ['claude', 'codex', 'muse', 'grok'].includes(ag)) b.append(el('span', 'logintag', '未登录'));
       else { const rs = ringsOf(info?.windows); if (rs.length) { const rb = el('span', 'irings'); rb.append(...rs); b.append(rb); } }
       b.onclick = () => {
         if (draft.agent === ag) return;
@@ -235,7 +235,7 @@
     // 额度实时预览条
     const qBar = el('div', 'mp-quota');
     const selWins = agInfo?.byModel?.[draft.model] || agInfo?.windows || [];
-    if (agInfo?.authNeeded && (draft.agent === 'claude' || draft.agent === 'codex')) {
+    if (agInfo?.authNeeded && ['claude', 'codex', 'muse', 'grok'].includes(draft.agent)) {
       qBar.append(el('span', 'mp-qtxt', `${curModel?.group || draft.agent} 未登录`));
       if (login) qBar.append(login(draft.agent, '去登录'));
     } else if (selWins.length) qBar.append(usageLinesOf(selWins));

@@ -64,7 +64,7 @@ export async function imageIn(want, roots) {
 }
 // 没人看着、闲着的对话最多留这么多个热着（一个 Agent 进程两三百兆）：一口气点开二十段，超出的先收最早闲下来的，再点开从对话记录接上
 export const MAX_IDLE = 3;
-export function createAgentHost({ runtimeDir, archiveDir = '', drivers = DRIVERS, tune = {}, onNative = () => {}, onLimit = () => {}, stillWaiting = async () => false, version = agent => drivers[agent] === DRIVERS[agent] ? cliVersion(agent) : '', ensureLocal = ensureOllama, unloadLocal = unloadOllama, localIdleMs = LOCAL_IDLE_MS, localLeaveMs = 3000, maxIdle = MAX_IDLE }) {
+export function createAgentHost({ runtimeDir, archiveDir = '', drivers = DRIVERS, tune = {}, onNative = () => {}, onLimit = () => {}, quotaTurn, stillWaiting = async () => false, version = agent => drivers[agent] === DRIVERS[agent] ? cliVersion(agent) : '', ensureLocal = ensureOllama, unloadLocal = unloadOllama, localIdleMs = LOCAL_IDLE_MS, localLeaveMs = 3000, maxIdle = MAX_IDLE }) {
   const versions = new Map();
   const file = path.join(runtimeDir, 'agent-modes.json');
   const cacheDir = path.join(runtimeDir, 'chat-cache');
@@ -195,6 +195,7 @@ export function createAgentHost({ runtimeDir, archiveDir = '', drivers = DRIVERS
       if (opening.get(id)?.token !== token) throw new Error('对话已经关了');
       const s = createSession({
         id, agent: spec.agent, drivers, cachedItems,
+        onDone: () => { if (quotaTurn) void quotaTurn(id, 'done').catch(() => {}); },
         limit: readLimits()[id] || null,
         onLimit: v => { saveLimit(id, v); if (v) Promise.resolve(onLimit(id, v)).catch(() => {}); },
         options: { earlier, cwd: where.cwd, resume: spec.resume || '', last: !!spec.last, sessionId: spec.sessionId || '', prompt, notes: spec.notes || '', handoff: spec.handoff || '', keepHistory: !!spec.keepHistory, env: agentEnv(process.env, { CATBOX_EDIT_ID: id, CATBOX_EDIT_DIR: where.cwd || '', CATBOX_AGENT: spec.agent || '' }), greet, ...(spec.tune || {}) },
@@ -311,7 +312,15 @@ export function createAgentHost({ runtimeDir, archiveDir = '', drivers = DRIVERS
     let j;
     try { j = raw ? JSON.parse(raw) : {}; } catch { send(400, { error: '请求格式不正确' }); return true; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
-    if (p === '/api/agent/send') { send(s.send(j.text, { by: j.by === 'platform' ? 'platform' : '' }) ? 200 : 409, {}); return true; }
+    if (p === '/api/agent/send') {
+      if (quotaTurn && String(j.text || '').trim() && !['run', 'ask', 'gone'].includes(s.phase) && !s.limit?.()) {
+        const result = await quotaTurn(id, 'before').catch(() => ({ error: '用量检查失败，请稍后再发。' }));
+        if (result.error) { send(409, result); return true; }
+      }
+      // 检查时跨 Agent 交接会重开会话，只向当前实例投递一次。
+      send(sessions.get(id)?.send(j.text, { by: j.by === 'platform' ? 'platform' : '' }) ? 200 : 409, {});
+      return true;
+    }
     // 同一个 Agent 里换模型强度：这一段接着，不关
     if (p === '/api/agent/retune') { send(s.retune({ model: String(j.model || ''), effort: String(j.effort || ''), label: String(j.label || '') }) ? 200 : 409, {}); return true; }
     // 跨 Agent 切换状态（等待本轮/后台结束、正在切换、或取消）
@@ -369,12 +378,13 @@ export function createAgentHost({ runtimeDir, archiveDir = '', drivers = DRIVERS
     return { count: 1, ids: [id], deferred: r.deferred ? [id] : [] };
   }
   // 平台要收掉这一段重开（换 Agent、换模型）：正在干活（idle=true）或后台还等着的回 reason（'run' | 'bg'）不收，对话里说一句并推 switching 给前端
-  async function holdForBackground(id, { idle = false, label = '' } = {}) {
+  async function holdForBackground(id, { idle = false, label = '', silent = false } = {}) {
     const s = sessions.get(id);
     if (!s || s.phase === 'gone') return false;
     const front = idle && (s.phase === 'run' || s.phase === 'ask');
     if (!front && !(await bgBusyOrSettling(s))) return false;
     const reason = front ? 'run' : 'bg';
+    if (silent) return reason;
     const key = `${reason}:${label}`;
     s.setSwitching?.({ label, state: 'wait', reason, external: true });
     if (s.holdKey !== key) {

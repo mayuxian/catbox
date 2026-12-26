@@ -10,6 +10,7 @@
 !/templates/.gitkeep
 /skills/*
 !/skills/.gitkeep
+!/skills/video-generation/
 !/skills/catbox-connections/
 !/skills/catbox-android-deploy/
 !/skills/catbox-export/

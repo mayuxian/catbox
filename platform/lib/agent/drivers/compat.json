@@ -105,6 +105,44 @@
         "mcp": "partial"
       },
       "notes": "npm i -g @tencent-ai/codebuddy-code，终端跑一次 codebuddy 再 /login（WorkBuddy App 登着不算）。已进 Agent 选单：模型现查（不花积分的 Hy4 flash 排第一，剩多少额度从它的会话记录里读），换模型、强度用 ACP 配置项（model、thought_level）；一次性的活用 codebuddy -p。积分和 WorkBuddy 共用。技能和 MCP 读它自己的目录，没跟猫窝同步。"
+    },
+    {
+      "id": "muse",
+      "name": "Muse Code",
+      "cli": "muse",
+      "driver": "drivers/acp.mjs（muse acp）",
+      "status": "untested",
+      "tested": "2026-12-26",
+      "caps": {
+        "chat": "partial",
+        "resume": "partial",
+        "ask": "partial",
+        "usage": "partial",
+        "effort": "partial",
+        "image": false,
+        "skills": "partial",
+        "mcp": "partial"
+      },
+      "notes": "已核验 ACP 初始化与续接能力声明。请在设置 › 连接登录后验证账号可用的模型、用量及对话。"
+    },
+    {
+      "id": "grok",
+      "name": "Grok Build",
+      "cli": "grok",
+      "driver": "drivers/acp.mjs（grok agent stdio）",
+      "status": "untested",
+      "tested": "2026-12-26",
+      "caps": {
+        "chat": "partial",
+        "resume": "partial",
+        "ask": "partial",
+        "usage": "partial",
+        "effort": "partial",
+        "image": false,
+        "skills": "partial",
+        "mcp": "partial"
+      },
+      "notes": "已核验 ACP 初始化与续接能力声明。请在设置 › 连接登录后验证账号可用的模型、用量及对话。"
     }
   ]
 }

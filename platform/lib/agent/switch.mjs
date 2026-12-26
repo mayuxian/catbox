@@ -9,7 +9,7 @@ import { IMAGE_AGENTS, IMAGE_NAMES, claudeDefaultModel, localImageReady } from '
 import { agentEnv } from './proc.mjs';
 import { createUsage } from './usage.mjs';
 import { HISTORY_CHARS, LEVELS, claudeWork, codexWork, handoffCommand, handoffPrompt, handoffText, itemsWork, latestCodex, transcript, work } from './handoff.mjs';
-import { spawnCommand } from '../os.mjs';
+import { spawnCommand, openAgentLogin } from '../os.mjs';
 import { readJson, writeJson } from './jsonfile.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -46,6 +46,10 @@ export function createSwitch({ agents, chat, store: edit, dir, codexRoot, wait =
   const bindLimits = l => { limitsRef = l; };
   const loginJobs = new Map();
   function startLogin(agent) {
+    if (agent === 'muse' || agent === 'grok') {
+      if (process.env.CATBOX_STAGING || process.env.CATBOX_TEST || process.env.NODE_TEST_CONTEXT) throw new Error('试用版不启动真实登录');
+      return openAgentLogin(agent, agentEnv());
+    }
     const cmd = LOGIN_CMD[agent];
     if (!cmd) throw new Error('这个 Agent 不支持命令行一键登录');
     if (loginJobs.has(agent)) return { ok: true, agent, running: true };
@@ -160,7 +164,8 @@ export function createSwitch({ agents, chat, store: edit, dir, codexRoot, wait =
   const shellOf = async id => agents.shell(await edit.ownAgent(id), await edit.ownTunes(id));
   // 只换这一段对话的 Agent：正在干活或后台有任务时不终止，等跑完再读最新对话写交接稿并切过去；回 { agent, moved, held? }
   // say：换好以后替用户说的那句（额度用完接着做）
-  async function move(id, to, { model = '', effort = '', label = '', say = '' } = {}) {
+  async function move(id, to, { model = '', effort = '', label = '', say = '', onlyIdle = false } = {}) {
+    if (onlyIdle && (holding.has(id) || pendingMoves.has(id))) return { held: true };
     const turn = nextTurn(id);
     const item = await edit.find(id);
     if (!item) throw new Error('清单里没有这一条');
@@ -169,9 +174,10 @@ export function createSwitch({ agents, chat, store: edit, dir, codexRoot, wait =
     if (before.id === to) { cancelHold(id); await edit.setAgent(id, to); return { agent: to, moved: false }; }
     const targetLabel = label || await nameOf(to);
     // 先问对话服务现在能不能收（dry: true）：正在干活或后台在等就不中断、也不提前写残缺交接稿，等跑完再切
-    const probe = await chat.term('close', { method: 'POST', id, body: { whenFree: true, whenIdle: true, dry: true, label: targetLabel } }).catch(() => null);
+    const probe = await chat.term('close', { method: 'POST', id, body: { whenFree: true, whenIdle: true, dry: true, ...(onlyIdle ? { silent: true } : {}), label: targetLabel } }).catch(() => null);
     const probed = await probe?.json?.().catch(() => null);
     if (turns.get(id) !== turn) return { agent: before.id, moved: false, dropped: true };
+    if (onlyIdle && (!probe?.ok || !probed || probed.held)) return { held: true };
     if (probed?.held) {
       if (holding.has(id)) { clearTimeout(holding.get(id)); holding.delete(id); }
       const prev = pendingMoves.get(id);
@@ -193,7 +199,7 @@ export function createSwitch({ agents, chat, store: edit, dir, codexRoot, wait =
     // 换之前先把对话读出来（读法跟着原来的 Agent）
     const w = await read(s, before.id).catch(() => ({ cwd: '', native: '', ...work() }));
     await edit.setAgent(id, to);
-    if (model) await edit.setTune(id, to, { model, effort });
+    if (model || onlyIdle) await edit.setTune(id, to, { model, effort });
     await handOver(s, item, w, before, await shellOf(id), await nameOf(before.id), await nameOf(to));
     const rr = await reopen(id, true, { bg: true, label: targetLabel, say, turn });
     return { agent: to, moved: !rr?.held, ...(rr?.said ? { said: true } : {}), ...(rr?.held ? { held: true, reason: rr.reason } : {}) };
@@ -368,6 +374,16 @@ export function createSwitch({ agents, chat, store: edit, dir, codexRoot, wait =
       await agents.save({ hiddenModels: hidden });
       onUsageChange?.('models');
       send(200, { ok: true, hidden: await agents.hiddenModels?.() || [] });
+      return true;
+    }
+    if (p === '/api/agent/check-login' && req.method === 'POST') {
+      const { agent } = await body();
+      if (!['muse', 'grok'].includes(agent)) { send(400, { error: '未知登录方式' }); return true; }
+      usage.invalidate?.(agent);
+      const authNeeded = await usage.authNeeded(agent);
+      const connected = !authNeeded && !!(await usage.connected?.(agent));
+      if (!authNeeded) { agents.refreshModels?.(); onUsageChange?.('models'); }
+      send(200, { authNeeded, connected });
       return true;
     }
     if (p === '/api/chat/usage' && req.method === 'GET') {

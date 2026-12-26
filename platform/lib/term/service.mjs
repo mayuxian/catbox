@@ -98,7 +98,7 @@ async function alive({ port, token }) {
     return r.ok;
   } catch { return false; }
 }
-export async function createTerm({ port = 4359, runtimeDir, archiveDir = '', shell = interactiveShell(), bridge = path.join(here, 'pty-bridge.py'), python = '/usr/bin/python3', idOk = id => typeof id === 'string' && /^[^\/\\\x00-\x1f]{1,200}$/.test(id), resolve = async () => null, onNative = () => {}, onLimit = () => {}, uploadDir = () => '', idleMs = IDLE_MS, stillWaiting = async () => false, drivers, agentTune, transcribe = defaultTranscribe, onQuit = null } = {}) {
+export async function createTerm({ port = 4359, runtimeDir, archiveDir = '', shell = interactiveShell(), bridge = path.join(here, 'pty-bridge.py'), python = '/usr/bin/python3', idOk = id => typeof id === 'string' && /^[^\/\\\x00-\x1f]{1,200}$/.test(id), resolve = async () => null, onNative = () => {}, onLimit = () => {}, quotaTurn, uploadDir = () => '', idleMs = IDLE_MS, stillWaiting = async () => false, drivers, agentTune, transcribe = defaultTranscribe, onQuit = null } = {}) {
   await mkdir(runtimeDir, { recursive: true });
   // 口令重启也不换（网页里记着的还能用）；文件只有本人读得到
   const file = path.join(runtimeDir, 'term.json');
@@ -106,7 +106,7 @@ export async function createTerm({ port = 4359, runtimeDir, archiveDir = '', she
   const token = /^[0-9a-f]{32,}$/.test(saved.token || '') ? saved.token : randomBytes(24).toString('hex');
   const sessions = new Map(), fails = new Map();
   // 对话（不是终端）的会话：见 platform/agent/host.mjs。一条要么是终端、要么是对话
-  const agents = createAgentHost({ runtimeDir, archiveDir, onNative, onLimit, stillWaiting, ...(drivers ? { drivers } : {}), ...(agentTune ? { tune: agentTune } : {}) });
+  const agents = createAgentHost({ runtimeDir, archiveDir, onNative, onLimit, quotaTurn, stillWaiting, ...(drivers ? { drivers } : {}), ...(agentTune ? { tune: agentTune } : {}) });
   const ptyOpen = id => { const s = sessions.get(id); return !!s && !s.exited; };
 
   // 会话里直接跑那条命令（登录 shell 的 -c），不先开 shell 再替人打：用户不该看到 shell 的存在，
@@ -348,10 +348,10 @@ export async function createTerm({ port = 4359, runtimeDir, archiveDir = '', she
         return send(200, { mode });
       }
       if (req.method === 'POST' && url.pathname === '/api/close') {
-        let clearCache = false, whenFree = false, whenIdle = false, dry = false, label = '';
-        try { const j = JSON.parse((await readBody(req, 2000)).toString() || '{}'); clearCache = !!j.clearCache; whenFree = !!j.whenFree; whenIdle = !!j.whenIdle; dry = !!j.dry; label = String(j.label || ''); } catch { /* 可选参数 */ }
+        let clearCache = false, whenFree = false, whenIdle = false, dry = false, silent = false, label = '';
+        try { const j = JSON.parse((await readBody(req, 2000)).toString() || '{}'); clearCache = !!j.clearCache; whenFree = !!j.whenFree; whenIdle = !!j.whenIdle; dry = !!j.dry; silent = dry && !!j.silent; label = String(j.label || ''); } catch { /* 可选参数 */ }
         // 平台自己要收（换 Agent、换模型重开）：正在干活（whenIdle）或后台还等着东西就先不收，不打断当前对话和后台任务
-        const reason = whenFree ? await agents.holdForBackground(id, { idle: whenIdle, label }) : false;
+        const reason = whenFree ? await agents.holdForBackground(id, { idle: whenIdle, label, silent }) : false;
         if (reason) return send(200, { held: true, reason });
         if (dry) return send(200, { held: false });
         close(id); agents.close(id, { clear: clearCache });
